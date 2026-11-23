@@ -2,6 +2,7 @@
 
 [![Licenza: EUPL-1.2](https://img.shields.io/badge/licenza-EUPL--1.2-blue.svg)](LICENSE)
 ![Piattaforma: Windows](https://img.shields.io/badge/piattaforma-Windows%2010%20%7C%2011-informational)
+[![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-disponibile-0078D4)](https://apps.microsoft.com/detail/9P840HL08JPT)
 
 Programma per Windows che acquisisce in modo forense pagine web e contenuti dei social network:
 trasforma ciò che si vede nel browser in un insieme di file che si possono produrre come prova,
@@ -26,8 +27,17 @@ con tutto il necessario per dimostrarne l'integrità e la data di acquisizione.
 
 ## Download
 
-L'eseguibile pronto all'uso si scarica dalla pagina [Releases](../../releases): estrarre l'archivio
-e avviare `WebForensicExtractor.exe`. Non serve installare nulla.
+Il modo più semplice è installare il programma dal Microsoft Store: la versione dello Store è firmata
+da Microsoft e si aggiorna da sola.
+
+<a href="https://apps.microsoft.com/detail/9P840HL08JPT?mode=direct">
+  <img src="https://get.microsoft.com/images/it%20dark.svg" width="200" alt="Scarica dal Microsoft Store"/>
+</a>
+
+In alternativa c'è la versione portabile, che non richiede installazione: si scarica dalla pagina
+[Releases](../../releases), si estrae l'archivio e si avvia `WebForensicExtractor.exe`.
+La versione dello Store salva le acquisizioni in `Documenti\Web Forensic Extractor\Acquisizioni`,
+quella portabile nella cartella `acquisizioni` accanto al programma.
 
 Requisiti: Windows 10 o 11 a 64 bit, connessione a internet, circa 1 GB di spazio libero.
 

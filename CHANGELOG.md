@@ -1,6 +1,7 @@
 # Novità delle versioni
 
 ## 4.2.0
+- Pubblicata sul Microsoft Store: https://apps.microsoft.com/detail/9P840HL08JPT
 - Verbale generico, utilizzabile da qualsiasi operatore anche civile: nessuna intestazione, stemma
   o nome predefinito; operatori nel formato *Nome e cognome | Qualifica | Ente*; tipi di atto di
   polizia giudiziaria disponibili come opzione.
