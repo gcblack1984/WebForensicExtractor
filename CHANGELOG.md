@@ -1,5 +1,19 @@
 # Novità delle versioni
 
+## 4.3.0
+- Marca temporale qualificata facoltativa: con il pulsante *Marca temporale…* si indicano
+  certificatore, indirizzo del servizio e credenziali (password cifrata con le credenziali di
+  Windows). FreeTSA resta il servizio predefinito e quello di riserva se il certificatore non
+  risponde. Nel registro e nel verbale sono indicati tipo di marca e firmatario.
+- Registrazione dell'audio riprodotto dal computer durante l'acquisizione, in un file WAV
+  separato allineato al video (opzione *Registra audio*; il microfono non viene usato).
+- Origine dei contenuti: per ogni pagina caricata vengono registrati l'indirizzo IP del server e
+  il certificato TLS presentato al browser; alla chiusura il programma verifica a parte DNS e
+  certificati dei siti e salva i certificati nella cartella `rete`.
+- Verifica dell'ambiente prima della navigazione: file hosts e impostazioni proxy della
+  postazione, riportati nel manifest e nel verbale.
+- Prova funzionale automatica su Windows prima di ogni compilazione.
+
 ## 4.2.0
 - Pubblicata sul Microsoft Store: https://apps.microsoft.com/detail/9P840HL08JPT
 - Verbale generico, utilizzabile da qualsiasi operatore anche civile: nessuna intestazione, stemma

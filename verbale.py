@@ -117,7 +117,9 @@ def read_case(case_dir):
                 events.append((t, "close", None))
 
     # pacchetto e marca temporale
-    pkg = {"sha256": None, "md5": None, "tsa_time": None, "tsa_serial": None, "tsa_url": None}
+    pkg = {"sha256": None, "md5": None, "tsa_time": None, "tsa_serial": None, "tsa_url": None,
+           "tsa_qualificata": False, "tsa_nome": None, "tsa_firmatario": None,
+           "tsa_ripiego": False}
     clog = case_dir / "chiusura.log"
     if clog.exists():
         for line in clog.read_text(encoding="utf-8").splitlines():
@@ -133,6 +135,15 @@ def read_case(case_dir):
             mm = re.search(r"Numero di serie: (.+)$", line)
             if mm:
                 pkg["tsa_serial"] = mm.group(1).strip()
+            mm = re.search(r"Tipo: (.*?) \| Servizio: (.+)$", line)
+            if mm:
+                pkg["tsa_qualificata"] = mm.group(1).startswith("qualificata")
+                pkg["tsa_nome"] = mm.group(2).strip()
+            mm = re.search(r"Firmata da: (.*?) \| Emittente:", line)
+            if mm:
+                pkg["tsa_firmatario"] = mm.group(1).strip()
+            if "marca qualificata di" in line and "non ottenuta" in line:
+                pkg["tsa_ripiego"] = True
 
     # elenco file con impronte
     files = []
@@ -437,6 +448,25 @@ def generate_verbale(case_dir, d, out_path=None):
     ]
     if login:
         rows.append(["Account utilizzato", _v(d.get("account"), "[account utilizzato]")])
+    amb = m.get("ambiente")
+    if amb:
+        h = amb.get("file_hosts", {})
+        if "errore" in h:
+            hosts_txt = f"non leggibile ({h['errore']})"
+        elif h.get("voci_attive"):
+            hosts_txt = (f"{len(h['voci_attive'])} voci attive: " + "; ".join(h["voci_attive"][:10])
+                         + f" (SHA-256 {h.get('sha256', '')})")
+        else:
+            hosts_txt = f"nessuna voce attiva (SHA-256 {h.get('sha256', '')})"
+        rows.append(["File hosts del sistema", hosts_txt])
+        rows.append(["Proxy di sistema", "attivo: " + ", ".join(
+            f"{k}={v}" for k, v in amb.get("proxy", {}).items()) if amb.get("proxy_attivo")
+            else "nessun proxy configurato"])
+    au = m.get("audio") or {}
+    if au.get("stato") == "registrato":
+        rows.append(["Registrazione audio", f"audio riprodotto dalla postazione (uscita "
+                     f"«{au.get('dispositivo', '')}», {au.get('frequenza_hz', '')} Hz), "
+                     "senza microfono"])
     w.table(["Elemento", "Dettaglio"], rows, [5.0, 11.0])
     if browser.get("argomenti_aggiunti"):
         w.p("Le opzioni del browser sopra indicate riducono la riconoscibilità del browser come "
@@ -445,9 +475,12 @@ def generate_verbale(case_dir, d, out_path=None):
 
     # ---- 3. operazioni
     w.heading("3. Descrizione delle operazioni")
+    audio_ok = (m.get("audio") or {}).get("stato") == "registrato"
     w.p(f"Alle ore {_ora(start)} del {_data(start)} si avviava la sessione di acquisizione, con "
         "registrazione integrale del traffico di rete (file HAR) e videoregistrazione della "
-        "navigazione. Gli orari sono riferiti all'ora locale della postazione e sono documentati "
+        "navigazione" + (", unitamente alla registrazione dell'audio riprodotto dalla postazione "
+                         "(file \"audio_sessione.wav\")" if audio_ok else
+                         "; la videoregistrazione non contiene audio") + ". Gli orari sono riferiti all'ora locale della postazione e sono documentati "
         "con precisione al millisecondo, in tempo coordinato universale (UTC), nel registro "
         "\"acquisizione.log\".")
     if login:
@@ -483,6 +516,17 @@ def generate_verbale(case_dir, d, out_path=None):
         + (f"; la sessione terminava alle ore {_ora(end)}." if end else "."))
     if d.get("note_operazioni", "").strip():
         w.p(d["note_operazioni"].strip())
+    servers = [x for x in m.get("verifica_server", []) if x.get("sha256_certificato")]
+    if servers:
+        w.p("Al termine della sessione il programma verificava, separatamente dal browser, la "
+            "risoluzione dei nomi e il certificato di sicurezza (TLS) dei siti da cui erano state "
+            "caricate le pagine, con il seguente esito (certificati conservati nella cartella "
+            "\"rete\"):")
+        w.table(["Sito", "Indirizzi IP", "Certificato", "Impronta SHA-256 del certificato"],
+                [[x["host"], ", ".join(x.get("dns", [])),
+                  f"{x.get('verifica', '')}; emesso da {x.get('emittente', 'n/d')}, valido fino al "
+                  f"{'/'.join(reversed((x.get('valido_al') or '')[:10].split('-')))}", ("mono", x["sha256_certificato"])]
+                 for x in servers], [3.2, 3.0, 4.8, 5.0], size=9)
 
     # ---- 4. impronte
     w.heading("4. Elementi acquisiti e impronte informatiche")
@@ -494,8 +538,19 @@ def generate_verbale(case_dir, d, out_path=None):
     w.table(["Algoritmo", "Impronta del file acquisizione.zip"],
             [["SHA-256", ("mono", pkg["sha256"]) if pkg["sha256"] else ("ph", "[impronta]")],
              ["MD5", ("mono", pkg["md5"]) if pkg["md5"] else ("ph", "[impronta]")]], [3.0, 13.0])
-    if pkg["tsa_time"]:
+    if pkg["tsa_time"] and pkg["tsa_qualificata"]:
         tt = _loc(pkg["tsa_time"])
+        w.p(["Il pacchetto veniva sottoposto a validazione temporale elettronica qualificata ai "
+             "sensi degli artt. 41 e 42 del Regolamento (UE) n. 910/2014, secondo lo standard RFC "
+             f"3161, rilasciata da {pkg['tsa_nome'] or pkg['tsa_url'] or ''}"
+             + (f" (certificato del servizio: {pkg['tsa_firmatario']})" if pkg["tsa_firmatario"] else "")
+             + f" con data e ora certificate {_data(tt)}, ore {_ora(tt)} (numero di serie "
+             f"{pkg['tsa_serial']}), conservata nel file \"acquisizione.zip.tsr\"."])
+    elif pkg["tsa_time"]:
+        tt = _loc(pkg["tsa_time"])
+        if pkg["tsa_ripiego"]:
+            w.p("La marca temporale qualificata configurata non è stata ottenuta, come annotato nel "
+                "file \"chiusura.log\"; il programma ha quindi richiesto una marca non qualificata.")
         w.p(["Il pacchetto veniva sottoposto a validazione temporale elettronica secondo lo "
              f"standard RFC 3161, rilasciata dal servizio {pkg['tsa_url'] or ''} con data e ora "
              f"certificate {_data(tt)}, ore {_ora(tt)} (numero di serie {pkg['tsa_serial']}), "
@@ -518,6 +573,14 @@ def generate_verbale(case_dir, d, out_path=None):
         "videoregistrazione della sessione;",
         "il traffico di rete è stato integralmente registrato, consentendo di verificare la "
         "provenienza dei contenuti dai server del sito indicato;",
+    ] + ([
+        "per ogni pagina caricata sono stati registrati l'indirizzo IP del server e i dati del "
+        "certificato di sicurezza presentato al browser; i certificati dei siti sono stati inoltre "
+        "verificati e conservati separatamente;",
+    ] if m.get("verifica_server") or m.get("origine_pagine") else []) + ([
+        "prima della navigazione sono stati verificati il file hosts e le impostazioni proxy della "
+        "postazione, che potrebbero deviare le richieste verso server diversi;",
+    ] if m.get("ambiente") else []) + [
         "per ciascun file è stata calcolata l'impronta informatica e il pacchetto finale è stato "
         "chiuso con impronta propria, così che qualsiasi modifica successiva risulti rilevabile;",
         "la conformità di ogni copia all'originale è verificabile in qualsiasi momento mediante il "

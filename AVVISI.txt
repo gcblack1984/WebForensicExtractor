@@ -69,6 +69,8 @@ dallo script di build.
   lxml                    BSD 3-Clause
   asn1crypto              MIT
   ntplib                  MIT
+  PyAudioWPatch           Apache License 2.0 (deriva da PyAudio, MIT)
+  PortAudio               MIT (licenza PortAudio)
   PyInstaller             GPL 2.0 o successive, con eccezione che consente
                           la distribuzione dei programmi impacchettati
                           con qualsiasi licenza
@@ -76,3 +78,5 @@ dallo script di build.
 Il servizio di marca temporale FreeTSA (https://freetsa.org) è un servizio
 esterno gratuito, non incluso nel software e soggetto alle proprie
 condizioni d'uso.
+Le eventuali marche temporali qualificate sono fornite dal certificatore
+scelto dall'utente, alle condizioni del relativo contratto.

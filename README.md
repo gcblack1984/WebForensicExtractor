@@ -16,8 +16,13 @@ con tutto il necessario per dimostrarne l'integrità e la data di acquisizione.
 - Per ogni stato acquisito salva **screenshot** della parte visibile e dell'intera pagina,
   **HTML**, archivio **MHTML** e **testo**; per tutta la sessione registra il **traffico di rete**
   (HAR) e un **video** della navigazione.
+- Registra l'**audio** riprodotto dal computer durante la sessione, in un file separato allineato
+  al video.
+- Documenta l'**origine dei contenuti**: indirizzo IP dei server e certificati TLS dei siti,
+  oltre a una verifica del file hosts e del proxy della postazione.
 - Alla chiusura calcola le impronte **SHA-256 e MD5** di ogni file, crea un pacchetto ZIP e richiede
-  una **marca temporale RFC 3161**.
+  una **marca temporale RFC 3161**: FreeTSA in modo predefinito oppure, se configurata, una marca
+  **qualificata eIDAS** del proprio certificatore.
 - **Espansione automatica** di commenti e risposte su Facebook, Instagram, X, LinkedIn, TikTok,
   YouTube e Reddit, senza mai cliccare pulsanti come Rispondi, Mi piace o Condividi.
 - **Verbale delle operazioni** in Word, generico e utilizzabile da qualsiasi operatore, precompilato

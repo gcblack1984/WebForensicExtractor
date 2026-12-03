@@ -14,7 +14,7 @@ Modalità:
     salvata in un profilo dedicato per piattaforma), poi si acquisisce.
 
 Requisiti (sviluppo):
-    pip install playwright ntplib asn1crypto
+    pip install playwright ntplib asn1crypto PyAudioWPatch
     playwright install chromium
 """
 
@@ -44,6 +44,8 @@ from tkinter.scrolledtext import ScrolledText
 
 import ttkbootstrap as ttk
 
+import evidenze as E
+
 FROZEN = getattr(sys, "frozen", False)
 if FROZEN:
     # Chromium incluso nel pacchetto (installato con PLAYWRIGHT_BROWSERS_PATH=0)
@@ -61,7 +63,7 @@ def resource_path(name):
 V = None  # modulo verbale, disponibile al termine del caricamento
 
 TOOL_NAME = "Web Forensic Extractor"
-TOOL_VERSION = "4.2.0"
+TOOL_VERSION = "4.3.0"
 TOOL_AUTHOR = "Giovanni Ciccarese"
 MIN_SPLASH_S = 3.0   # durata minima dello splash, in secondi
 WINDOW_SIZE = (980, 800)
@@ -252,6 +254,9 @@ def save_prefs(prefs):
     except Exception:
         pass
 TSA_URL = "https://freetsa.org/tsr"
+# Servizio predefinito, gratuito e non qualificato. La marca qualificata (facoltativa) si
+# configura in "Marca temporale…" con indirizzo e credenziali forniti dal certificatore.
+FREETSA = {"nome": "FreeTSA", "url": TSA_URL, "qualificata": False}
 VIDEO_SIZE = {"width": 1600, "height": 900}
 # Finestra del browser a tutto schermo: l'area della pagina segue la dimensione della finestra
 WINDOW_ARGS = ["--start-maximized"]
@@ -428,40 +433,67 @@ def build_tsq(digest, nonce):
     }).dump()
 
 
-def rfc3161_timestamp(target, log):
-    """Marca temporale RFC 3161 in Python puro (asn1crypto), senza openssl."""
+def _tsa_request(target, log, tsa):
+    """Una richiesta RFC 3161 al servizio indicato. Restituisce (risposta DER, token) o None."""
     from asn1crypto import tsp
+    import base64
 
     digest = bytes.fromhex(hash_file(target)[0])
     nonce = secrets.randbits(63)
     tsq_der = build_tsq(digest, nonce)
-    tsq = target.with_name(target.name + ".tsq")
-    tsr = target.with_name(target.name + ".tsr")
-    tsq.write_bytes(tsq_der)
-
-    req = urllib.request.Request(TSA_URL, data=tsq_der,
-                                 headers={"Content-Type": "application/timestamp-query"})
+    headers = {"Content-Type": "application/timestamp-query"}
+    if tsa.get("utente"):
+        cred = f"{tsa['utente']}:{tsa.get('password', '')}".encode("utf-8")
+        headers["Authorization"] = "Basic " + base64.b64encode(cred).decode("ascii")
+    req = urllib.request.Request(tsa["url"], data=tsq_der, headers=headers)
     try:
         data = urllib.request.urlopen(req, timeout=30).read()
     except Exception as e:
-        log(f"ERRORE richiesta marca temporale a {TSA_URL}: {e}")
+        log(f"ERRORE richiesta marca temporale a {tsa['url']}: {e}")
         return None
-
-    resp = tsp.TimeStampResp.load(data)
-    status = resp["status"]["status"].native
+    try:
+        resp = tsp.TimeStampResp.load(data)
+        status = resp["status"]["status"].native
+    except Exception as e:
+        log(f"ERRORE: risposta non valida da {tsa['url']} ({e})")
+        return None
     if status not in ("granted", "granted_with_mods"):
-        log(f"ERRORE: la TSA ha risposto con stato '{status}'")
+        log(f"ERRORE: la TSA {tsa['nome']} ha risposto con stato '{status}'")
         return None
-    tst = resp["time_stamp_token"]["content"]["encap_content_info"]["content"].parsed
+    content = resp["time_stamp_token"]["content"]
+    tst = content["encap_content_info"]["content"].parsed
     if tst["message_imprint"]["hashed_message"].native != digest:
         log("ERRORE: l'impronta nella risposta TSA non corrisponde al file")
         return None
     if tst["nonce"].native != nonce:
         log("ERRORE: nonce della risposta TSA non corrispondente")
         return None
+    return tsq_der, data, content, tst
 
+
+def rfc3161_timestamp(target, log, tsa=None):
+    """Marca temporale RFC 3161 in Python puro (asn1crypto), senza openssl.
+    Con una marca qualificata non disponibile si ripiega su FreeTSA, annotandolo nel registro."""
+    tsa = tsa or FREETSA
+    res = _tsa_request(target, log, tsa)
+    if res is None and tsa.get("qualificata"):
+        log(f"ATTENZIONE: marca qualificata di {tsa['nome']} non ottenuta; "
+            "richiesta di una marca non qualificata a FreeTSA")
+        tsa = FREETSA
+        res = _tsa_request(target, log, tsa)
+    if res is None:
+        return None
+    tsq_der, data, content, tst = res
+    tsq = target.with_name(target.name + ".tsq")
+    tsr = target.with_name(target.name + ".tsr")
+    tsq.write_bytes(tsq_der)
     tsr.write_bytes(data)
-    log(f"Marca temporale RFC 3161 ({TSA_URL}): {tsr.name}")
+    subject, issuer = E.firmatario_tsa(content)
+    log(f"Marca temporale RFC 3161 ({tsa['url']}): {tsr.name}")
+    log(f"  Tipo: {'qualificata (Regolamento eIDAS)' if tsa.get('qualificata') else 'non qualificata'}"
+        f" | Servizio: {tsa['nome']}")
+    if subject:
+        log(f"  Firmata da: {subject} | Emittente: {issuer}")
     log(f"  Data/ora certificata (UTC): {tst['gen_time'].native.isoformat()}")
     log(f"  Numero di serie: {tst['serial_number'].native}")
     return tsr
@@ -652,10 +684,46 @@ class Worker(threading.Thread):
             start(None)
             self.browser_used = "Chromium incluso"
 
+        if acq_dir:
+            self.ctx.on("response", self._on_response)
         for pg in self.ctx.pages:
             pg.on("dialog", self._on_dialog)
         self.ctx.on("page", lambda pg: pg.on("dialog", self._on_dialog))
         return self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+
+    def _on_response(self, resp):
+        """Annota le risposte che caricano una pagina nella scheda (non risorse né iframe):
+        indirizzo IP del server e certificato TLS vengono letti alla cattura successiva."""
+        try:
+            if self.s and resp.request.is_navigation_request() and resp.frame.parent_frame is None:
+                self.s["pending"].append((utc_now().isoformat(timespec="milliseconds"), resp))
+        except Exception:
+            pass
+
+    def _process_responses(self):
+        s = self.s
+        while s["pending"]:
+            t, r = s["pending"].pop(0)
+            item = {"ora_utc": t, "url": r.url, "stato_http": r.status}
+            try:
+                addr = r.server_addr()
+                if addr:
+                    item["ip_server"] = addr.get("ipAddress")
+                    item["porta"] = addr.get("port")
+            except Exception:
+                pass
+            try:
+                sec = r.security_details()
+                if sec:
+                    item["tls"] = sec
+            except Exception:
+                pass
+            s["origine"].append(item)
+            tls = item.get("tls", {})
+            s["log"](f"Origine pagina: {r.url} | HTTP {r.status} | server "
+                     f"{item.get('ip_server', 'n/d')}"
+                     + (f" | {tls.get('protocol', '')} certificato {tls.get('subjectName', '')} "
+                        f"emesso da {tls.get('issuer', '')}" if tls else ""))
 
     def _close_ctx(self):
         for obj in (self.ctx, self.browser):
@@ -665,6 +733,34 @@ class Worker(threading.Thread):
                 except Exception:
                     pass
         self.ctx = self.browser = None
+
+    def _probe_servers(self):
+        """Verifica indipendente dal browser: DNS e certificato TLS di ogni sito da cui è
+        stata caricata una pagina. Risultati in rete/rete.json, certificati in PEM."""
+        s, log = self.s, self.s["log"]
+        hosts = []
+        for item in s["origine"]:
+            u = urlparse(item["url"])
+            if u.scheme == "https" and u.hostname and (u.hostname, u.port or 443) not in hosts:
+                hosts.append((u.hostname, u.port or 443))
+        if not hosts:
+            return
+        rete_dir = s["acq_dir"] / "rete"
+        risultati = []
+        for host, port in hosts[:20]:
+            r = E.sonda_server(host, port, rete_dir / "certificati")
+            risultati.append(r)
+            if "errore" in r or "dns_errore" in r:
+                log(f"Verifica server {host}: non riuscita ({r.get('errore') or r.get('dns_errore')})")
+            else:
+                log(f"Verifica server {host}: DNS {', '.join(r['dns'])} | certificato "
+                    f"{r.get('verifica', '')} | SHA-256 {r['sha256_certificato']}")
+        rete_dir.mkdir(parents=True, exist_ok=True)
+        (rete_dir / "rete.json").write_text(json.dumps(
+            {"nota": "Verifica eseguita dal programma, separatamente dal browser, alla chiusura "
+                     "della sessione", "server": risultati}, indent=2, ensure_ascii=False),
+            encoding="utf-8")
+        s["meta"]["verifica_server"] = risultati
 
     # ---- gestione sessioni (non registrate)
     def do_login_start(self, a):
@@ -702,7 +798,8 @@ class Worker(threading.Thread):
         mode_txt = ("pubblica (browser pulito, nessun cookie, nessun login)"
                     if a["mode"] == "public" else "autenticata (profilo con login)")
         self.s = {"case_dir": case_dir, "acq_dir": acq_dir, "log": log,
-                  "captures": [], "n": 0, "tsa": a["tsa"], "rule": rule}
+                  "captures": [], "n": 0, "tsa": a["tsa"], "tsa_conf": a.get("tsa_conf"),
+                  "rule": rule, "pending": [], "origine": [], "audio": None}
 
         log(f"{TOOL_NAME} {TOOL_VERSION} - avvio acquisizione")
         log(f"Caso: {a['case']} | Operatore: {a['operator']} | URL: {a['url']}")
@@ -735,11 +832,24 @@ class Worker(threading.Thread):
         self.s["meta"] = meta
         log(f"IP pubblico: {meta['ip_pubblico']}")
         log(f"Verifica NTP: {meta['verifica_ntp']}")
+        meta["ambiente"] = E.verifica_ambiente()
+        hosts_txt, proxy_txt = E.descrivi_ambiente(meta["ambiente"])
+        log(f"Verifica dell'ambiente: {hosts_txt} | {proxy_txt}")
+        if meta["ambiente"].get("file_hosts", {}).get("voci_attive") or meta["ambiente"]["proxy_attivo"]:
+            log("ATTENZIONE: file hosts con voci attive o proxy di sistema: verificare che non "
+                "riguardino i siti da acquisire e annotarlo nel verbale")
 
         page = self._launch(a["mode"], profile=Path(a["profile"]) if a.get("profile") else None,
                             acq_dir=acq_dir, chrome=a["chrome"])
         meta["browser"] = {"tipo": self.browser_used, "argomenti_aggiunti": LAUNCH_ARGS,
                            "argomenti_rimossi": IGNORE_DEFAULT_ARGS}
+        if a.get("audio"):
+            # avviata subito dopo il browser, come il video: i due file restano allineati
+            self.s["audio"] = E.AudioRecorder(acq_dir / "audio" / "audio_sessione.wav", log)
+            self.s["audio"].start()
+        else:
+            meta["audio"] = {"stato": "non richiesto"}
+            log("Registrazione audio di sistema non richiesta")
         log(f"Browser: {self.browser_used} | opzioni: {LAUNCH_ARGS}, "
             f"rimosse: {IGNORE_DEFAULT_ARGS}")
         self.ctx.on("close", lambda *_: self.emit(
@@ -778,6 +888,7 @@ class Worker(threading.Thread):
         return "acquiring"
 
     def do_capture(self, _):
+        self._process_responses()
         self.s["n"] += 1
         self.s["captures"].append(
             capture(self.ctx, self.s["n"], self.s["acq_dir"], self.s["log"]))
@@ -787,8 +898,16 @@ class Worker(threading.Thread):
     def do_finish(self, _):
         s = self.s
         log, acq_dir, case_dir, meta = s["log"], s["acq_dir"], s["case_dir"], s["meta"]
+        try:
+            self._process_responses()
+        except Exception as e:
+            log(f"ATTENZIONE: origine delle pagine non rilevata ({e})")
         log("Chiusura browser (finalizzazione HAR e video)")
         self._close_ctx()
+        if s["audio"]:
+            meta["audio"] = s["audio"].stop()
+        meta["origine_pagine"] = s["origine"]
+        self._probe_servers()
 
         meta["fine_utc"] = utc_now().isoformat()
         meta["catture"] = s["captures"]
@@ -824,7 +943,7 @@ class Worker(threading.Thread):
                                                          encoding="utf-8")
         clog(f"Pacchetto: {zip_path.name} | SHA-256: {sha} | MD5: {md5}")
         if s["tsa"]:
-            rfc3161_timestamp(zip_path, clog)
+            rfc3161_timestamp(zip_path, clog, s.get("tsa_conf"))
         else:
             clog("Marca temporale non richiesta")
         clog.close()
@@ -969,14 +1088,32 @@ class App:
 
         self.tsa = tk.BooleanVar(value=True)
         self.chrome = tk.BooleanVar(value=False)
+        self.audio = tk.BooleanVar(value=self.prefs.get("audio", True))
+        self.audio.trace_add("write", lambda *_: self._save_pref("audio", self.audio.get()))
         opts = ttk.Frame(sec2)
         opts.grid(row=4, column=1, columnspan=2, sticky="w", pady=(6, 2))
-        c = ttk.Checkbutton(opts, text="Marca temporale RFC 3161", variable=self.tsa,
-                            bootstyle="success-round-toggle")
-        c.pack(side="left", padx=(0, 24))
-        ToolTip(c, text="Alla chiusura richiede a FreeTSA una marca temporale per il pacchetto. "
-                        "Consigliato lasciarla attiva.", wraplength=300)
-        self.idle_widgets.append(c)
+        self.tsa_check = ttk.Checkbutton(opts, text="", variable=self.tsa,
+                                         bootstyle="success-round-toggle")
+        self.tsa_check.pack(side="left", padx=(0, 4))
+        ToolTip(self.tsa_check, text="Alla chiusura richiede una marca temporale per il "
+                                     "pacchetto: FreeTSA (gratuita, non qualificata) oppure, se "
+                                     "configurata, la marca qualificata. Consigliato lasciarla "
+                                     "attiva.", wraplength=300)
+        self.idle_widgets.append(self.tsa_check)
+        bq = ttk.Button(opts, text="Marca temporale…", bootstyle="link",
+                        command=lambda: TsaDialog(self.root, self))
+        bq.pack(side="left", padx=(0, 20))
+        ToolTip(bq, text="Configura una marca temporale qualificata di un certificatore "
+                         "(facoltativa, a pagamento)", wraplength=300)
+        self.idle_widgets.append(bq)
+        self.update_tsa_label()
+        ca = ttk.Checkbutton(opts, text="Registra audio", variable=self.audio,
+                             bootstyle="info-round-toggle")
+        ca.pack(side="left", padx=(0, 24))
+        ToolTip(ca, text="Registra in un file separato l'audio riprodotto dal computer durante "
+                         "l'acquisizione (non il microfono). Chiudere prima le altre "
+                         "applicazioni che emettono suoni.", wraplength=300)
+        self.idle_widgets.append(ca)
         c2 = ttk.Checkbutton(opts, text="Usa Google Chrome installato", variable=self.chrome,
                              bootstyle="info-round-toggle")
         c2.pack(side="left")
@@ -1024,6 +1161,27 @@ class App:
         root.after(100, self.poll)
 
     # --- helper
+    def _save_pref(self, key, value):
+        self.prefs[key] = value
+        save_prefs(self.prefs)
+
+    def tsa_conf(self):
+        """Configurazione della marca da usare; la password viene decifrata solo qui, in memoria."""
+        q = self.prefs.get("tsa_qualificata") or {}
+        if not q.get("attiva") or not q.get("url"):
+            return FREETSA
+        return {"nome": q.get("nome") or urlparse(q["url"]).hostname, "url": q["url"],
+                "utente": q.get("utente", ""), "password": E.leggi_segreto(q.get("password", "")),
+                "qualificata": True}
+
+    def update_tsa_label(self):
+        q = self.prefs.get("tsa_qualificata") or {}
+        if q.get("attiva") and q.get("url"):
+            txt = f"Marca temporale qualificata ({q.get('nome') or urlparse(q['url']).hostname})"
+        else:
+            txt = "Marca temporale (FreeTSA)"
+        self.tsa_check.configure(text=txt)
+
     def platform_key(self):
         return self.name2key[self.platform.get()]
 
@@ -1230,7 +1388,17 @@ class App:
                 return
             arg = {"case": case, "operator": operator, "url": url, "mode": mode,
                    "out": self.vars["out"].get().strip() or str(DEFAULT_OUT),
-                   "tsa": self.tsa.get(), "chrome": self.chrome.get()}
+                   "tsa": self.tsa.get(), "chrome": self.chrome.get(),
+                   "audio": self.audio.get()}
+            if self.tsa.get():
+                try:
+                    arg["tsa_conf"] = self.tsa_conf()
+                except Exception as e:
+                    if not messagebox.askyesno(
+                            TOOL_NAME, "Non è stato possibile leggere le credenziali della marca "
+                                       f"qualificata ({e}).\nProcedere con FreeTSA?"):
+                        return
+                    arg["tsa_conf"] = FREETSA
             if mode == "login":
                 prof = self.current_profile()
                 if not prof.exists() and not messagebox.askyesno(
@@ -1339,6 +1507,89 @@ class App:
 # =========================================================================== archivio
 
 DISCARD_DIR = "_scartate"
+
+
+class TsaDialog(tk.Toplevel):
+    """Configurazione della marca temporale qualificata (facoltativa). FreeTSA resta il
+    servizio predefinito e quello di riserva se il certificatore non risponde."""
+
+    def __init__(self, master, app):
+        super().__init__(master)
+        self.app = app
+        self.title("Marca temporale")
+        self.transient(master)
+        self.resizable(False, False)
+        q = app.prefs.get("tsa_qualificata") or {}
+        f = ttk.Frame(self, padding=16)
+        f.pack(fill="both", expand=True)
+        f.columnconfigure(1, weight=1)
+        ttk.Label(f, text="Marca temporale qualificata", font=("Segoe UI", 12, "bold")
+                  ).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(f, wraplength=460, bootstyle="secondary", justify="left", text=(
+            "Di norma il programma usa FreeTSA, gratuita ma non qualificata. Con un pacchetto di "
+            "marche acquistato da un certificatore qualificato (Aruba, InfoCert, Namirial e altri) "
+            "la data del pacchetto gode della presunzione di accuratezza prevista dal Regolamento "
+            "eIDAS. Indirizzo del servizio, nome utente e password sono forniti dal certificatore. "
+            "Se il certificatore non risponde, il programma richiede comunque una marca a FreeTSA "
+            "e lo annota nel registro.")).grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 10))
+        self.attiva = tk.BooleanVar(value=bool(q.get("attiva")))
+        ttk.Checkbutton(f, text="Usa la marca temporale qualificata", variable=self.attiva,
+                        bootstyle="success-round-toggle").grid(row=2, column=0, columnspan=2,
+                                                               sticky="w", pady=(0, 8))
+        self.v = {k: tk.StringVar(value=q.get(k, "")) for k in ("nome", "url", "utente")}
+        self.pw = tk.StringVar()
+        rows = [("Certificatore", self.v["nome"], "Nome che compare nel registro e nel verbale, "
+                                                  "ad esempio Aruba PEC"),
+                ("Indirizzo del servizio", self.v["url"], "Indirizzo RFC 3161 indicato dal "
+                                                         "certificatore (https://…)"),
+                ("Nome utente", self.v["utente"], "Fornito con il pacchetto di marche"),
+                ("Password", self.pw, "Lasciare vuoto per mantenere quella salvata. "
+                                      "Viene conservata cifrata con le credenziali di Windows.")]
+        for i, (lbl, var, tip) in enumerate(rows, start=3):
+            ttk.Label(f, text=lbl).grid(row=i, column=0, sticky="w", padx=(0, 12), pady=4)
+            e = ttk.Entry(f, textvariable=var, width=46, show="•" if var is self.pw else "")
+            e.grid(row=i, column=1, sticky="we", pady=4)
+            ToolTip(e, text=tip, wraplength=300)
+        ttk.Label(f, bootstyle="secondary", text=("Password salvata" if q.get("password")
+                                                  else "Nessuna password salvata")
+                  ).grid(row=7, column=1, sticky="w")
+        btns = ttk.Frame(f)
+        btns.grid(row=8, column=0, columnspan=2, sticky="e", pady=(14, 0))
+        ttk.Button(btns, text="Annulla", bootstyle="secondary-outline",
+                   command=self.destroy).pack(side="right", padx=(6, 0))
+        ttk.Button(btns, text="Salva", bootstyle="success", command=self.save).pack(side="right")
+        ttk.Button(btns, text="Elimina credenziali", bootstyle="danger-outline",
+                   command=self.clear).pack(side="left")
+        self.grab_set()
+        self.update_idletasks()
+        center(self, max(560, self.winfo_reqwidth()), self.winfo_reqheight() + 8)
+
+    def save(self):
+        url = self.v["url"].get().strip()
+        if self.attiva.get() and not re.match(r"https?://", url):
+            messagebox.showerror(TOOL_NAME, "Indica l'indirizzo del servizio (http:// o https://).",
+                                 parent=self)
+            return
+        old = self.app.prefs.get("tsa_qualificata") or {}
+        q = {"attiva": self.attiva.get(), "nome": self.v["nome"].get().strip(), "url": url,
+             "utente": self.v["utente"].get().strip(), "password": old.get("password", "")}
+        if self.pw.get():
+            try:
+                q["password"] = E.proteggi_segreto(self.pw.get())
+            except Exception as e:
+                messagebox.showerror(TOOL_NAME, f"Password non salvata: {e}", parent=self)
+                return
+        self.app._save_pref("tsa_qualificata", q)
+        self.app.update_tsa_label()
+        self.destroy()
+
+    def clear(self):
+        if messagebox.askyesno(TOOL_NAME, "Eliminare la configurazione e le credenziali della "
+                                          "marca qualificata?", parent=self):
+            self.app.prefs.pop("tsa_qualificata", None)
+            save_prefs(self.app.prefs)
+            self.app.update_tsa_label()
+            self.destroy()
 
 
 def case_info(case_dir, discarded=False):
