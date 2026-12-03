@@ -45,7 +45,7 @@ Requisiti: Windows 10 o 11 a 64 bit, connessione a internet, circa 1 GB di spazi
 
 | Documento | Contenuto |
 |---|---|
-| [Guida operativa e valore legale](docs/Guida_Web_Forensic_Extractor.docx) | Uso del programma, pacchetto di acquisizione, verifica dell'integrità, quadro normativo |
+| Guida operativa e valore legale ([PDF](docs/Guida_Web_Forensic_Extractor.pdf), [Word](docs/Guida_Web_Forensic_Extractor.docx)) | Uso del programma, pacchetto di acquisizione, verifica dell'integrità, quadro normativo |
 | [Esempio di verbale](docs/Esempio_Verbale.docx) | Verbale generato da un'acquisizione di prova |
 | [Informativa sulla privacy](docs/privacy.html) | Dati trattati dal programma e servizi esterni contattati |
 
