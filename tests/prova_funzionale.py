@@ -80,7 +80,7 @@ w.send("quit")
 
 acq = case_dir / "acquisizione"
 m = json.loads((acq / "manifest.json").read_text(encoding="utf-8"))
-check(m["strumento"].endswith("4.3.0"), "versione 4.3.0 nel manifest")
+check(m["strumento"].endswith("4.3.1"), "versione 4.3.1 nel manifest")
 check("ambiente" in m, "ambiente registrato nel manifest")
 check(m.get("audio", {}).get("stato") in ("registrato", "non disponibile"),
       f"stato dell'audio gestito ({m.get('audio')})")
@@ -98,6 +98,29 @@ check((case_dir / "acquisizione.zip.tsr").exists(), "marca temporale salvata")
 check("Firmata da:" in clog, "firmatario della marca letto dal token")
 names = [l.split("  ", 1)[1] for l in (acq / "hash_sha256.txt").read_text(encoding="utf-8").splitlines()]
 check("rete/rete.json" in names, "rete.json compreso nelle impronte")
+
+# --- copia di consultazione: audio sintetico unito al video reale prodotto da Playwright
+import math, struct, wave  # noqa: E402
+import mkvmux  # noqa: E402
+webm = next((acq / "video").glob("*.webm"))
+wav = out / "prova.wav"
+with wave.open(str(wav), "wb") as wv:
+    wv.setnchannels(2); wv.setsampwidth(2); wv.setframerate(48000)
+    wv.writeframes(b"".join(struct.pack("<hh", int(8000 * math.sin(i / 20)), 0) for i in range(48000 * 3)))
+mkv = out / "prova.mkv"
+info = mkvmux.unisci(webm, wav, mkv, 0.05, "prova")
+print("   ", info)
+_, _, orig = mkvmux.leggi_webm(webm)
+_, _, merged = mkvmux.leggi_webm(mkv)
+def frames(path, blocks):
+    with open(path, "rb") as fh:
+        res = []
+        for t, k, off, ln in blocks:
+            fh.seek(off); res.append(fh.read(ln))
+        return res
+check(len(orig) > 0 and frames(webm, orig) == frames(mkv, merged),
+      f"copia MKV: {len(orig)} fotogrammi identici a quelli del video originale")
+check(info["campioni_audio"] == 48000 * 3, "copia MKV: tutti i campioni audio presenti")
 
 # --- richiesta con autenticazione (FreeTSA ignora le credenziali: si prova l'invio)
 prova = out / "prova.bin"

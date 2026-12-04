@@ -23,6 +23,7 @@ on:
       - "webacq_gui.py"
       - "verbale.py"
       - "evidenze.py"
+      - "mkvmux.py"
       - "tests/**"
       - "splash.png"
       - "build_store.bat"
@@ -115,7 +116,7 @@ jobs:
             foreach ($f in 'LICENSE','LICENZA.txt','AVVISI.txt') { if (Test-Path $f) { Copy-Item $f $app } }
             $src = Join-Path $app 'sorgenti'
             New-Item -ItemType Directory -Force -Path $src | Out-Null
-            foreach ($f in 'webacq_gui.py','verbale.py','evidenze.py','splash.png','build_windows.bat','build_store.bat','prova_store.bat','LICENSE','LICENZA.txt','AVVISI.txt','README.md','CHANGELOG.md') {
+            foreach ($f in 'webacq_gui.py','verbale.py','evidenze.py','mkvmux.py','splash.png','build_windows.bat','build_store.bat','prova_store.bat','LICENSE','LICENZA.txt','AVVISI.txt','README.md','CHANGELOG.md') {
               if (Test-Path $f) { Copy-Item $f $src }
             }
             Copy-Item store (Join-Path $src 'store') -Recurse -Force

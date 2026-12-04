@@ -11,7 +11,7 @@ REM  File facoltativi: icon.ico (altrimenti si usa store\icon.ico) e
 REM  stemma_repubblica.png (se manca, il verbale non propone lo stemma predefinito).
 REM ============================================================================
 
-for %%F in (webacq_gui.py verbale.py evidenze.py splash.png AVVISI.txt) do (
+for %%F in (webacq_gui.py verbale.py evidenze.py mkvmux.py splash.png AVVISI.txt) do (
   if not exist "%%F" ( echo File mancante: %%F & goto :err )
 )
 set "LIC="
@@ -50,7 +50,7 @@ set "APP=dist\WebForensicExtractor"
 REM Licenza, avvisi e codice sorgente accompagnano sempre l'eseguibile (artt. 3 e 5 EUPL)
 for %%F in (LICENZA.txt LICENSE AVVISI.txt) do if exist "%%F" copy /Y "%%F" "%APP%\" >nul
 if not exist "%APP%\sorgenti" mkdir "%APP%\sorgenti"
-for %%F in (webacq_gui.py verbale.py evidenze.py build_windows.bat build_store.bat splash.png icon.ico stemma_repubblica.png LICENZA.txt LICENSE AVVISI.txt README.md) do (
+for %%F in (webacq_gui.py verbale.py evidenze.py mkvmux.py build_windows.bat build_store.bat splash.png icon.ico stemma_repubblica.png LICENZA.txt LICENSE AVVISI.txt README.md) do (
   if exist "%%F" copy /Y "%%F" "%APP%\sorgenti\" >nul
 )
 

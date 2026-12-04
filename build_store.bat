@@ -13,7 +13,7 @@ set "IDENTITY_NAME=CICCARESEGiovanni.WebForensicExtractor"
 set "PUBLISHER=CN=E9C25802-DEC0-43B0-BFF6-582461D661F8"
 set "PUBLISHER_DISPLAY_NAME=CICCARESE Giovanni"
 set "DISPLAY_NAME=Web Forensic Extractor"
-set "VERSION=4.3.0.0"
+set "VERSION=4.3.1.0"
 REM ----------------------------------------------------------------------------
 REM  Requisiti: Python 3.10+ a 64 bit, Windows SDK (per MakeAppx), internet.
 REM ============================================================================
@@ -25,7 +25,7 @@ echo %IDENTITY_NAME% %PUBLISHER% %PUBLISHER_DISPLAY_NAME% | findstr /C:"INSERIRE
   goto :err
 )
 
-for %%F in (webacq_gui.py verbale.py evidenze.py AVVISI.txt store\AppxManifest.template.xml store\crea_msix.ps1 store\splash.png store\icon.ico store\Assets\Square44x44Logo.png store\Assets\Square150x150Logo.png store\Assets\Wide310x150Logo.png store\Assets\StoreLogo.png) do (
+for %%F in (webacq_gui.py verbale.py evidenze.py mkvmux.py AVVISI.txt store\AppxManifest.template.xml store\crea_msix.ps1 store\splash.png store\icon.ico store\Assets\Square44x44Logo.png store\Assets\Square150x150Logo.png store\Assets\Wide310x150Logo.png store\Assets\StoreLogo.png) do (
   if not exist "%%F" ( echo File mancante: %%F & goto :err )
 )
 set "LIC="
@@ -59,7 +59,7 @@ set "APP=dist_store\WebForensicExtractor"
 REM Licenza, avvisi e codice sorgente accompagnano sempre il programma (artt. 3 e 5 EUPL)
 for %%F in (LICENZA.txt LICENSE AVVISI.txt) do if exist "%%F" copy /Y "%%F" "%APP%\" >nul
 if not exist "%APP%\sorgenti" mkdir "%APP%\sorgenti"
-for %%F in (webacq_gui.py verbale.py evidenze.py build_windows.bat build_store.bat splash.png LICENZA.txt LICENSE AVVISI.txt README.md) do (
+for %%F in (webacq_gui.py verbale.py evidenze.py mkvmux.py build_windows.bat build_store.bat splash.png LICENZA.txt LICENSE AVVISI.txt README.md) do (
   if exist "%%F" copy /Y "%%F" "%APP%\sorgenti\" >nul
 )
 xcopy /E /I /Y /Q store "%APP%\sorgenti\store" >nul || goto :err

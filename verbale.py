@@ -516,6 +516,14 @@ def generate_verbale(case_dir, d, out_path=None):
         + (f"; la sessione terminava alle ore {_ora(end)}." if end else "."))
     if d.get("note_operazioni", "").strip():
         w.p(d["note_operazioni"].strip())
+    cc = m.get("copia_consultazione")
+    if cc:
+        w.p("Per agevolare la visione, il programma creava inoltre il file "
+            f"\"{cc.get('file', 'sessione_con_audio.mkv')}\", copia di consultazione che riunisce "
+            "in un unico file la videoregistrazione e l'audio. Le due tracce sono copiate senza "
+            "alcuna ricodifica dai file originali, che restano nel pacchetto con le rispettive "
+            "impronte; l'audio è allineato al video con uno scostamento iniziale di "
+            f"{cc.get('ritardo_audio_s', 0):+.3f}".replace(".", ",") + " secondi, misurato dal programma.")
     servers = [x for x in m.get("verifica_server", []) if x.get("sha256_certificato")]
     if servers:
         w.p("Al termine della sessione il programma verificava, separatamente dal browser, la "

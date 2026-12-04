@@ -1,5 +1,13 @@
 # Novità delle versioni
 
+## 4.3.1
+- Copia di consultazione con video e audio insieme: alla chiusura, se l'audio è stato registrato,
+  il programma crea `video/sessione_con_audio.mkv`. Le tracce sono copiate senza ricodifica dai
+  file originali, che restano nel pacchetto con le loro impronte; lo scostamento tra audio e video
+  viene misurato e riportato nel registro, nel manifest e nel verbale.
+- L'unione è scritta nel programma stesso: nessun componente esterno aggiunto (niente FFmpeg),
+  quindi nessuna licenza di terze parti in più.
+
 ## 4.3.0
 - Marca temporale qualificata facoltativa: con il pulsante *Marca temporale…* si indicano
   certificatore, indirizzo del servizio e credenziali (password cifrata con le credenziali di

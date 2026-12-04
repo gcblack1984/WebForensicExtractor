@@ -45,6 +45,7 @@ from tkinter.scrolledtext import ScrolledText
 import ttkbootstrap as ttk
 
 import evidenze as E
+import mkvmux
 
 FROZEN = getattr(sys, "frozen", False)
 if FROZEN:
@@ -63,7 +64,7 @@ def resource_path(name):
 V = None  # modulo verbale, disponibile al termine del caricamento
 
 TOOL_NAME = "Web Forensic Extractor"
-TOOL_VERSION = "4.3.0"
+TOOL_VERSION = "4.3.1"
 TOOL_AUTHOR = "Giovanni Ciccarese"
 MIN_SPLASH_S = 3.0   # durata minima dello splash, in secondi
 WINDOW_SIZE = (980, 800)
@@ -734,6 +735,34 @@ class Worker(threading.Thread):
                     pass
         self.ctx = self.browser = None
 
+    def _merge_av(self):
+        """Copia di consultazione con video e audio insieme (Matroska, senza ricodifica).
+        Gli originali restano invariati nel pacchetto."""
+        s, log, meta = self.s, self.s["log"], self.s["meta"]
+        au = meta.get("audio") or {}
+        rec = s["audio"]
+        vpath = Path(s["video_path"]) if s.get("video_path") else None
+        if au.get("stato") != "registrato" or not vpath or not vpath.exists():
+            return
+        ritardo = round(getattr(rec, "t0", s["video_t0"]) - s["video_t0"], 3)
+        au["ritardo_rispetto_al_video_s"] = ritardo
+        out = vpath.parent / "sessione_con_audio.mkv"
+        try:
+            info = mkvmux.unisci(vpath, rec.path, out, ritardo,
+                                 titolo=f"{TOOL_NAME} - caso {meta.get('caso', '')}")
+            info.update({"video_originale": f"video/{vpath.name}",
+                         "audio_originale": f"audio/{rec.path.name}",
+                         "ritardo_audio_s": ritardo,
+                         "nota": "copia di consultazione: tracce copiate senza ricodifica dai "
+                                 "file originali, che restano nel pacchetto"})
+            meta["copia_consultazione"] = info
+            log(f"Copia di consultazione con audio creata: video/{out.name} (tracce copiate senza "
+                f"ricodifica da video/{vpath.name} e audio/{rec.path.name}; audio iniziato "
+                f"{ritardo:+.3f} s rispetto al video)")
+        except Exception as e:
+            out.unlink(missing_ok=True)
+            log(f"ATTENZIONE: copia con audio non creata ({e}); restano video e audio separati")
+
     def _probe_servers(self):
         """Verifica indipendente dal browser: DNS e certificato TLS di ogni sito da cui è
         stata caricata una pagina. Risultati in rete/rete.json, certificati in PEM."""
@@ -841,6 +870,12 @@ class Worker(threading.Thread):
 
         page = self._launch(a["mode"], profile=Path(a["profile"]) if a.get("profile") else None,
                             acq_dir=acq_dir, chrome=a["chrome"])
+        # la registrazione video inizia con la scheda: riferimento per allineare l'audio
+        self.s["video_t0"] = time.monotonic()
+        try:
+            self.s["video_path"] = page.video.path() if page.video else None
+        except Exception:
+            self.s["video_path"] = None
         meta["browser"] = {"tipo": self.browser_used, "argomenti_aggiunti": LAUNCH_ARGS,
                            "argomenti_rimossi": IGNORE_DEFAULT_ARGS}
         if a.get("audio"):
@@ -906,6 +941,7 @@ class Worker(threading.Thread):
         self._close_ctx()
         if s["audio"]:
             meta["audio"] = s["audio"].stop()
+            self._merge_av()
         meta["origine_pagine"] = s["origine"]
         self._probe_servers()
 
